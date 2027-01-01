@@ -49,6 +49,6 @@
       - "ID server: {{ rustdesk_role_id_server_lookup }}"
       - "Relay server: {{ rustdesk_role_relay_server_lookup }}"
       - "Key: {{ rustdesk_role_public_key_lookup }}"
-      - "Open on the router, to this server: TCP {{ (rustdesk_port | int) - 1 }}-{{ (rustdesk_port | int) + 1 }} and UDP {{ rustdesk_port }}"
+      - "Open on the router, to this server: TCP {{ (rustdesk_main_port | int) - 1 }}-{{ (rustdesk_main_port | int) + 1 }} and UDP {{ rustdesk_main_port }}"
   vars:
-    rustdesk_port: "{{ lookup('role_var', '_port', role='rustdesk') }}"
+    rustdesk_main_port: "{{ lookup('role_var', '_port', role='rustdesk') }}"

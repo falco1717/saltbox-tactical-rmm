@@ -13,13 +13,13 @@
       - "docker"
       - "ps"
       - "--filter"
-      - "publish={{ (rustdesk_port | int) - 1 }}-{{ (rustdesk_port | int) + 1 }}/tcp"
+      - "publish={{ (rustdesk_main_port | int) - 1 }}-{{ (rustdesk_main_port | int) + 1 }}/tcp"
       - "--filter"
-      - "publish={{ rustdesk_port }}/udp"
+      - "publish={{ rustdesk_main_port }}/udp"
       - "--format"
       - "{{ '{{' }}.Names{{ '}}' }}"
   vars:
-    rustdesk_port: "{{ lookup('role_var', '_port', role='rustdesk') }}"
+    rustdesk_main_port: "{{ lookup('role_var', '_port', role='rustdesk') }}"
   register: rustdesk_port_users
   changed_when: false
 
