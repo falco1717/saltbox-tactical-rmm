@@ -19,7 +19,7 @@ function Invoke-Script($file) {
     $errors = Join-Path $env:TEMP 'rustdesk-errors.txt'
     $ErrorActionPreference = 'Continue'
     $lines = @(powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file 2> $errors)
-    return @{ code = $LASTEXITCODE; lines = $lines; last = [string]($lines | Select-Object -Last 1); errors = [string](Get-Content $errors -Raw) }
+    return @{ code = $LASTEXITCODE; lines = $lines; last = "$($lines | Select-Object -Last 1)"; errors = "$(Get-Content $errors -Raw)" }
 }
 $exe = "$env:ProgramFiles\RustDesk\RustDesk.exe"
 
