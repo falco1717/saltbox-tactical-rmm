@@ -1,0 +1,22 @@
+---
+- hosts: localhost # noqa name[play]
+  module_defaults:
+    ansible.builtin.setup:
+      fact_path: "/srv/git/saltbox/ansible_facts.d"
+  vars_files:
+    - settings.yml
+  roles:
+    # Reqs
+    - { role: pre_tasks, tags: ['always', 'pre_tasks'] }
+    # Apps Start
+    - { role: tactical_rmm, tags: ['tactical-rmm'] }
+    # Apps End
+    # Parts of Tactical RMM, which the role above runs
+    - { role: tactical_rmm_api, tags: ['never'] }
+    - { role: tactical_rmm_backend, tags: ['never'] }
+    - { role: tactical_rmm_celery, tags: ['never'] }
+    - { role: tactical_rmm_celerybeat, tags: ['never'] }
+    - { role: tactical_rmm_init, tags: ['never'] }
+    - { role: tactical_rmm_mesh, tags: ['never'] }
+    - { role: tactical_rmm_nats, tags: ['never'] }
+    - { role: tactical_rmm_websockets, tags: ['never'] }

@@ -1,0 +1,178 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['*.md']
+  pull_request:
+    paths-ignore: ['*.md']
+  schedule:
+    # Every Monday, to notice when a new Saltbox or Tactical RMM release breaks the install
+    - cron: '20 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: saltyorg/Saltbox
+          path: saltbox
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: saltyorg/Sandbox
+          path: sandbox
+          persist-credentials: false
+
+      - name: Put Saltbox where its playbooks expect it
+        run: |
+          sudo mkdir -p /srv/git
+          sudo chown -R runner:runner /srv/git
+          ln -s "$GITHUB_WORKSPACE/saltbox" /srv/git/saltbox
+
+      - uses: ./saltbox/.github/actions/setup-saltbox-uv
+      - name: Install Saltbox's Python packages
+        working-directory: saltbox
+        run: |
+          uv python install --managed-python --no-bin "$(< .python-version)"
+          uv venv --python "$(< .python-version)" --managed-python --no-project .venv
+          uv pip sync --python .venv/bin/python --require-hashes requirements/requirements-saltbox.txt
+          readlink -f .venv/bin >> "$GITHUB_PATH"
+
+      - name: Lint this repository
+        working-directory: app
+        run: ansible-lint && shellcheck tests/check.sh
+
+      # The same checks Sandbox runs on a pull request
+      - name: Add the roles to Sandbox
+        run: |
+          python app/scripts/add-to-sandbox.py sandbox
+          python app/scripts/add-to-sandbox.py sandbox
+          git -C sandbox add -A
+          git -C sandbox diff --cached --check
+          git -C sandbox diff --cached --stat
+          git -C sandbox diff --cached -- sandbox.yml .github
+      - name: Sandbox's ansible-lint
+        working-directory: sandbox
+        run: ansible-lint
+      - name: Sandbox's registration checks
+        working-directory: sandbox
+        run: ./scripts/check_missing_entries.py && python scripts/check_conformance_roles.py
+      - name: Saltbox linter
+        uses: saltyorg/github-actions/saltbox-lint@v1.6.0
+        with:
+          version: v0.4.0
+          working-directory: sandbox
+        env:
+          SALTBOX_LINT_SALTBOX_ROOT: ${{ github.workspace }}/saltbox
+
+  # Installs Saltbox on a new server, then Tactical RMM with the commands from the README
+  install:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [saltbox-mod, sandbox]
+    name: install (${{ matrix.method }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: saltyorg/Saltbox
+          path: .saltbox-actions
+          sparse-checkout: .github/actions/install-sb
+          persist-credentials: false
+      - uses: ./.saltbox-actions/.github/actions/install-sb
+
+      - name: Install Saltbox
+        run: |
+          /usr/local/bin/sb setup -v -b master
+          sudo chown -R runner:runner /srv/git
+          cd /srv/git/saltbox
+          sed -i 's/seed/runner/g' accounts.yml
+          echo "continuous_integration: true" > /tmp/vars.yml
+          for tag in preinstall core; do
+            sudo /srv/ansible/venv/bin/ansible-playbook saltbox.yml --tags "$tag" --skip-tags settings --extra-vars @/tmp/vars.yml
+          done
+
+      # There is no real domain here, so Traefik cannot get a certificate
+      - name: Give Traefik a certificate
+        id: domain
+        run: |
+          domain=$(awk '/^user:/ {u=1} u && $1 == "domain:" {print $2; exit}' /srv/git/saltbox/accounts.yml)
+          echo "domain=$domain" >> "$GITHUB_OUTPUT"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=*.$domain" -addext "subjectAltName=DNS:*.$domain,DNS:$domain" \
+            -keyout /tmp/ci.key -out /tmp/ci.crt
+          sudo cp /tmp/ci.key /tmp/ci.crt /opt/traefik/
+          printf 'tls:\n  certificates:\n    - certFile: /etc/traefik/ci.crt\n      keyFile: /etc/traefik/ci.key\n' | sudo tee /opt/traefik/ci.yml
+
+      - name: Install Tactical RMM from this repository
+        if: matrix.method == 'saltbox-mod'
+        env:
+          REPO: ${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          printf '\nsaltbox_mod_repo: "%s"\nsaltbox_mod_branch: "%s"\n' "$REPO" "$BRANCH" | sudo tee -a /srv/git/saltbox/inventories/host_vars/localhost.yml
+          sudo sb install saltbox-mod -e @/tmp/vars.yml
+          sudo git -c safe.directory='*' -C /opt/saltbox_mod log -1 --format='%h %s'
+          sudo sb install mod-tactical-rmm -e @/tmp/vars.yml
+
+      - name: Install Tactical RMM as a Sandbox role
+        if: matrix.method == 'sandbox'
+        run: |
+          [ -d /opt/sandbox ] || sudo git clone --depth 1 https://github.com/saltyorg/Sandbox.git /opt/sandbox
+          sudo python3 scripts/add-to-sandbox.py /opt/sandbox
+          sudo sb install sandbox-tactical-rmm --no-cache -e @/tmp/vars.yml
+
+      - name: Test it
+        run: &test |
+          user=$(awk '/^user:/ {u=1} u && $1 == "name:" {print $2; exit}' /srv/git/saltbox/accounts.yml)
+          password=$(awk '/^user:/ {u=1} u && $1 == "pass:" {print $2; exit}' /srv/git/saltbox/accounts.yml)
+          sudo bash tests/check.sh "${{ steps.domain.outputs.domain }}" "$user" "$password"
+
+      # Running the install again is how it is updated, and that has to keep the data
+      - name: Install it again
+        run: |
+          sql() { sudo docker exec tactical-rmm-postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -Atc \"$1\""; }
+          sql "update accounts_user set first_name = 'KEEP' where is_superuser"
+          before=$(sudo docker exec tactical-rmm-mesh cat /opt/tactical/tmp/mesh_token | sha256sum)
+          if [ "${{ matrix.method }}" = sandbox ]; then set -- sandbox-tactical-rmm --no-cache; else set -- mod-tactical-rmm; fi
+          sudo sb install "$@" -e @/tmp/vars.yml
+          [ "$(sql "select count(*) from accounts_user where first_name = 'KEEP'")" -ge 1 ] || { echo "The data is gone"; exit 1; }
+          [ "$before" = "$(sudo docker exec tactical-rmm-mesh cat /opt/tactical/tmp/mesh_token | sha256sum)" ] || { echo "The MeshCentral key changed"; exit 1; }
+      - name: Test it again
+        run: *test
+
+      - name: Refuse a bad password and an older install
+        if: matrix.method == 'saltbox-mod'
+        run: |
+          ids() { sudo docker ps -q --no-trunc --filter name=tactical-rmm | sort; }
+          before=$(ids)
+          if sudo sb install mod-tactical-rmm -e @/tmp/vars.yml -e '{"tactical_rmm_role_admin_password": "with space"}' > /tmp/refused.log 2>&1; then echo "It was accepted"; exit 1; fi
+          grep -q 'tactical_rmm_role_admin_password is empty or has a character' /tmp/refused.log || { tail -40 /tmp/refused.log; exit 1; }
+          sudo mkdir /opt/tactical-rmm/postgres_data
+          if sudo sb install mod-tactical-rmm -e @/tmp/vars.yml > /tmp/refused.log 2>&1; then echo "It ignored the older install"; exit 1; fi
+          grep -q 'was installed with Docker Compose' /tmp/refused.log || { tail -40 /tmp/refused.log; exit 1; }
+          [ "$before" = "$(ids)" ] || { echo "Containers changed"; exit 1; }
+
+      - name: Show the logs
+        if: failure()
+        run: |
+          sudo docker ps -a
+          for name in $(sudo docker ps -a --format '{{.Names}}' | grep -E '^(tactical-rmm|traefik)'); do
+            echo "::group::$name"; sudo docker logs --tail 80 "$name" 2>&1; echo "::endgroup::"
+          done
+          sudo ls -lan /opt/tactical-rmm /opt/tactical-rmm/data

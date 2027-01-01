@@ -1,0 +1,27 @@
+exclude_paths:
+  - /.github/
+  - /.idea/
+  - /.vscode/
+  - /bin/
+  - /defaults/
+
+offline: false
+
+mock_roles:
+  - pre_tasks
+  - user_check
+
+skip_list:
+  - command-instead-of-module
+  - ignore-errors
+  - latest[git]
+  - name[casing]
+  - name[template]
+  - no-changed-when
+  - no-handler
+  - package-latest
+  - risky-shell-pipe
+  - schema[playbook]
+  - schema[tasks]
+  - var-naming[no-role-prefix]
+  - yaml[line-length]

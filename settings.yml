@@ -1,0 +1,3 @@
+---
+# Unused, but the playbook needs this file. Put your settings in the Saltbox inventory.
+saltbox_mod_settings: {}
