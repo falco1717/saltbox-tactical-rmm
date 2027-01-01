@@ -135,6 +135,8 @@ jobs:
         run: |
           [ -d /opt/sandbox ] || sudo git clone --depth 1 https://github.com/saltyorg/Sandbox.git /opt/sandbox
           sudo python3 scripts/add-to-sandbox.py /opt/sandbox
+          # New folders in /opt are writable by everyone on this runner, and Ansible then ignores ansible.cfg
+          sudo chmod -R o-w /opt/sandbox
           sudo sb install sandbox-tactical-rmm --no-cache -e @/tmp/vars.yml
 
       - name: Test it
@@ -175,4 +177,4 @@ jobs:
           for name in $(sudo docker ps -a --format '{{.Names}}' | grep -E '^(tactical-rmm|traefik)'); do
             echo "::group::$name"; sudo docker logs --tail 80 "$name" 2>&1; echo "::endgroup::"
           done
-          sudo ls -lan /opt/tactical-rmm /opt/tactical-rmm/data
+          sudo ls -lan /opt/tactical-rmm /opt/tactical-rmm/data || true
