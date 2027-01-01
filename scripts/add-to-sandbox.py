@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Add the Tactical RMM roles to a checkout of saltyorg/Sandbox.
+"""Add the Tactical RMM and RustDesk roles to a checkout of saltyorg/Sandbox.
 
 Usage: add-to-sandbox.py /opt/sandbox
 
-Copies the roles and registers them the way Sandbox expects it: the app between
-"# Apps Start" and "# Apps End", and its parts under "# No CI" with the tag never.
+Copies the roles and registers them the way Sandbox expects it: the apps between
+"# Apps Start" and "# Apps End", and their parts under "# No CI" with the tag never.
 """
 
 import re
@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-MAIN = "tactical_rmm"
+MAINS = ("rustdesk", "tactical_rmm")
 
 
 def insert_sorted(lines, start, end, key_pattern, name, new):
@@ -57,35 +57,40 @@ def main():
             )
             source.write_text(text, encoding="utf-8", newline="\n")
 
+    names = "|".join(roles)
+    parts = [role for role in roles if role not in MAINS]
+
     entry = r" *- \{ role: (\w+),"
     lines = playbook.read_text(encoding="utf-8").splitlines()
-    lines = [line for line in lines if not re.match(rf" *- \{{ role: {MAIN}\w*,", line)]
-    start = next(i for i, line in enumerate(lines) if "# Apps Start" in line)
-    end = next(i for i, line in enumerate(lines) if "# Apps End" in line)
-    insert_sorted(lines, start + 1, end, entry, MAIN, [f"    - {{ role: {MAIN}, tags: ['tactical-rmm'] }}"])
-    start = next(i for i, line in enumerate(lines) if "# No CI" in line)
-    parts = [role for role in roles if role != MAIN]
-    insert_sorted(lines, start + 1, len(lines), entry, MAIN,
-                  [f"    - {{ role: {role}, tags: ['never'] }}" for role in parts])
+    lines = [line for line in lines if not re.match(rf" *- \{{ role: ({names}),", line)]
+    for role in MAINS:
+        start = next(i for i, line in enumerate(lines) if "# Apps Start" in line)
+        end = next(i for i, line in enumerate(lines) if "# Apps End" in line)
+        tag = role.replace("_", "-")
+        insert_sorted(lines, start + 1, end, entry, role, [f"    - {{ role: {role}, tags: ['{tag}'] }}"])
+    for role in parts:
+        start = next(i for i, line in enumerate(lines) if "# No CI" in line)
+        insert_sorted(lines, start + 1, len(lines), entry, role, [f"    - {{ role: {role}, tags: ['never'] }}"])
     playbook.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     matrix = sandbox / ".github" / "ci-role-matrix.yml"
     text = matrix.read_text(encoding="utf-8")
-    lines = [line for line in text.splitlines() if f'"{MAIN}_' not in line]
+    lines = [line for line in text.splitlines() if not re.match(rf' *- "({names})"$', line)]
     start = lines.index("ignored_roles:")
-    insert_sorted(lines, start + 1, len(lines), r' *- "(\w+)"', MAIN, [f'  - "{role}"' for role in parts])
+    for role in parts:
+        insert_sorted(lines, start + 1, len(lines), r' *- "(\w+)"', role, [f'  - "{role}"'])
     matrix.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     case = sandbox / ".github" / "conformance" / "defaults.yml"
     text = case.read_text(encoding="utf-8")
-    text = re.sub(rf"^  {MAIN}\w*:\n(?:    .*\n)+", "", text, flags=re.M)
+    text = re.sub(rf"^  ({names}):\n(?:    .*\n)+", "", text, flags=re.M)
     lines = text.splitlines()
     start = lines.index("expect:")
-    new = []
     for role in roles:
-        location = "/opt/tactical-rmm" if role == MAIN else ""
-        new += [f"  {role}:", "    instances:", f'      {role.replace("_", "-")}: "{location}"']
-    insert_sorted(lines, start + 1, len(lines), r"  (\w+):$", MAIN, new)
+        name = role.replace("_", "-")
+        location = f"/opt/{name}" if role in MAINS else ""
+        insert_sorted(lines, start + 1, len(lines), r"  (\w+):$", role,
+                      [f"  {role}:", "    instances:", f'      {name}: "{location}"'])
     case.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"Added {len(roles)} roles to {sandbox}")
 

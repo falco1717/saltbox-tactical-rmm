@@ -9,9 +9,11 @@
     # Reqs
     - { role: pre_tasks, tags: ['always', 'pre_tasks'] }
     # Apps Start
+    - { role: rustdesk, tags: ['rustdesk'] }
     - { role: tactical_rmm, tags: ['tactical-rmm'] }
     # Apps End
-    # Parts of Tactical RMM, which the role above runs
+    # Parts of the apps above, which run them
+    - { role: rustdesk_relay, tags: ['never'] }
     - { role: tactical_rmm_api, tags: ['never'] }
     - { role: tactical_rmm_backend, tags: ['never'] }
     - { role: tactical_rmm_celery, tags: ['never'] }

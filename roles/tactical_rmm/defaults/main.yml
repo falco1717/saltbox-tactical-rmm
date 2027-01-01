@@ -29,6 +29,14 @@ tactical_rmm_role_disable_server_scripts: "False"
 # Turns off single sign-on inside Tactical RMM
 # Valid options: "True", "False"
 tactical_rmm_role_disable_sso: "False"
+# Also installs a RustDesk server, and adds scripts, fields, actions and a policy for it to Tactical RMM.
+# This opens three ports on the server. Setting it back to false does not remove RustDesk.
+tactical_rmm_role_rustdesk_enabled: false
+# The RustDesk app that the script installs on Windows computers, with the SHA256 checksums of
+# rustdesk-<version>-x86_64.exe and rustdesk-<version>-x86-sciter.exe
+tactical_rmm_role_rustdesk_client_version: "1.5.5"
+tactical_rmm_role_rustdesk_client_sha256_x86_64: "24102101febd3cecd44a31b015c36221bb21bd5369a580435252b43353888cd9"
+tactical_rmm_role_rustdesk_client_sha256_x86: "dca7952826f226cded9840240f47064acfa851dcfaadfb7d34db6cc46617b1d2"
 
 ################################
 # Postgres
@@ -162,6 +170,10 @@ tactical_rmm_role_docker_networks: "{{ docker_networks_common
 
 # Restart Policy
 tactical_rmm_role_docker_restart_policy: unless-stopped
+
+# Stop Timeout
+# For all Tactical RMM containers. Most of them ignore the request to stop, so waiting longer does not help.
+tactical_rmm_role_docker_stop_timeout: 10
 
 # Dependencies
 tactical_rmm_role_depends_on: "{{ lookup('role_var', '_docker_container', role='tactical_rmm_api') }}"
