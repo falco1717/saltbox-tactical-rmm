@@ -27,6 +27,12 @@
     msg: "{{ tactical_rmm_compose_data.stat.path }} is the database of a Tactical RMM that was installed with Docker Compose. This role does not take over its data, and would start an empty Tactical RMM on the same addresses. Nothing was changed."
   when: tactical_rmm_compose_data.stat.exists
 
+- name: Check the RustDesk ports
+  ansible.builtin.include_role:
+    name: rustdesk
+    tasks_from: "subtasks/check_ports.yml"
+  when: (lookup('role_var', '_rustdesk_enabled', role='tactical_rmm') | bool)
+
 - name: "Save Tactical RMM Saltbox facts"
   saltbox_facts:
     role: "tactical_rmm"
@@ -138,3 +144,12 @@
 
 - name: Create Docker container
   ansible.builtin.include_tasks: "{{ resources_tasks_path }}/docker/create_docker_container.yml"
+
+- name: RustDesk Role
+  ansible.builtin.include_role:
+    name: rustdesk
+  when: (lookup('role_var', '_rustdesk_enabled', role='tactical_rmm') | bool)
+
+- name: Add RustDesk to Tactical RMM
+  ansible.builtin.include_tasks: "subtasks/rustdesk.yml"
+  when: (lookup('role_var', '_rustdesk_enabled', role='tactical_rmm') | bool)
