@@ -171,6 +171,10 @@ tactical_rmm_role_docker_networks: "{{ docker_networks_common
 # Restart Policy
 tactical_rmm_role_docker_restart_policy: unless-stopped
 
+# Stop Timeout
+# For all Tactical RMM containers. Most of them ignore the request to stop, so waiting longer does not help.
+tactical_rmm_role_docker_stop_timeout: 10
+
 # Dependencies
 tactical_rmm_role_depends_on: "{{ lookup('role_var', '_docker_container', role='tactical_rmm_api') }}"
 tactical_rmm_role_depends_on_delay: "0"
